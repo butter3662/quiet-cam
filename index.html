@@ -157,7 +157,7 @@ async function shoot(){
     const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.93));if(!blob)throw Error('사진을 만들지 못했습니다');
     const n=new Date(),p=i=>String(i).padStart(2,'0');
     const it={id:Date.now(),name:`사진_${n.getFullYear()}${p(n.getMonth()+1)}${p(n.getDate())}_${p(n.getHours())}${p(n.getMinutes())}${p(n.getSeconds())}_${String(n%1000).padStart(3,'0')}.jpg`,buf:await blob.arrayBuffer()};
-    store(s=>s.put(it));add(it);draw();$('open').classList.remove('pop');void $('open').offsetWidth;$('open').classList.add('pop');
+    store(s=>s.put(it));add(it);draw();$('open').classList.remove('pop');void $('open').offsetWidth;$('open').classList.add('pop');if(!iOS)save([shots[0]]);
   }catch(e){say('촬영하지 못했습니다. ('+e.message+')',true)}
   finally{box.classList.remove('shot');busy=false;if($('msg').hidden)$('shot').disabled=false}
 }
@@ -187,8 +187,8 @@ $('shot').onclick=shoot;$('retry').onclick=start;
 $('flip').onclick=()=>{face=face==='user'?'environment':'user';lens=null;start()};
 $('doc').onclick=()=>{doc=!doc;$('doc').setAttribute('aria-pressed',doc)};
 $('torch').onclick=async()=>{const on=$('torch').getAttribute('aria-pressed')!=='true';try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:on}]});$('torch').setAttribute('aria-pressed',on)}catch{$('torch').hidden=true}};
-$('open').onclick=()=>{$('album').hidden=false;draw();starting++;stop()};
-$('close').onclick=()=>{$('album').hidden=true;start()};
+$('open').onclick=()=>{$('album').hidden=false;draw()};
+$('close').onclick=()=>{$('album').hidden=true;resume()};
 $('saveAll').onclick=()=>save(shots);
 $('delAll').onclick=()=>{if($('delAll').textContent==='모두 삭제')$('delAll').textContent='한 번 더 누르면 삭제';else drop([...shots])};
 $('back').onclick=()=>$('view').hidden=true;$('save').onclick=()=>save([cur]);$('del').onclick=()=>{const i=shots.indexOf(cur);drop([cur]);if(shots.length)look(Math.min(i,shots.length-1));else $('view').hidden=true};
@@ -199,7 +199,10 @@ $('stage').onpointerdown=e=>{if(e.target.closest('button'))return;pts.set(e.poin
 $('stage').onpointermove=e=>{if(!pts.has(e.pointerId))return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pts.size===2&&d0)setZoom(z0*dist()/d0)};
 for(const n of ['pointerup','pointercancel','pointerleave'])$('stage').addEventListener(n,e=>pts.delete(e.pointerId));
 new ResizeObserver(fit).observe($('stage'));v.addEventListener('resize',fit);
-document.addEventListener('visibilitychange',()=>{if(document.hidden){starting++;stop()}else if($('album').hidden)start()});
+/* 아이폰은 카메라를 새로 켤 때마다 권한을 다시 물을 수 있어, 켜 둔 영상을 최대한 이어서 쓴다 */
+const live=()=>stream?.getVideoTracks()[0]?.readyState==='live';
+function resume(){if(!live())return start();v.play().catch(()=>{});const s=stream;setTimeout(()=>{if(stream===s&&!document.hidden&&(!live()||s.getVideoTracks()[0].muted))start()},2500)}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!iOS){starting++;stop()}}else if($('album').hidden&&$('retry').hidden)resume()});
 dbp.then(d=>{if(!d)return;const q=d.transaction('p').objectStore('p').getAll();q.onsuccess=()=>{const now=shots;shots=[];q.result.filter(i=>!now.some(s=>s.id===i.id)).forEach(add);shots=[...now,...shots];draw()}});
 draw();start();
 }
