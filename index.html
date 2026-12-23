@@ -8,6 +8,9 @@
 <meta name="apple-mobile-web-app-title" content="조용한 카메라">
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <title>조용한 카메라</title>
 <style>
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
@@ -41,6 +44,7 @@ video{display:block;width:100%;height:100%;object-fit:fill}
 #open.pop{animation:pop .25s}@keyframes pop{0%{transform:scale(.6)}}
 #flip{justify-self:end;width:54px;height:54px}
 #album,#view{position:fixed;inset:0;z-index:3;background:#000;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#spec{font-size:13px;color:#b9c2be;font-variant-numeric:tabular-nums}
 #grid{flex:1;overflow:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;align-content:start}
 #grid button{height:auto;aspect-ratio:1;padding:0;border-radius:0;background:#242827 center/cover}
 #grid p{grid-column:1/-1;text-align:center;padding:40px 16px}
@@ -52,7 +56,7 @@ video{display:block;width:100%;height:100%;object-fit:fill}
 </head>
 <body>
 <main id="cam">
-  <div class="row top"><div><button id="torch" class="ic" aria-label="조명" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v4l-2 3v11h-4V10L8 7zM12 13v2"/></svg></button><button id="line" class="ic" aria-label="격자" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v16M15 4v16M4 9h16M4 15h16"/></svg></button></div><button id="doc" aria-pressed="false">문서 보정</button></div>
+  <div class="row top"><div><button id="torch" class="ic" aria-label="조명" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v4l-2 3v11h-4V10L8 7zM12 13v2"/></svg></button><button id="line" class="ic" aria-label="격자" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v16M15 4v16M4 9h16M4 15h16"/></svg></button></div><span id="spec"></span><button id="doc" aria-pressed="false">문서 보정</button></div>
   <div id="stage"><div id="box"><video id="v" playsinline muted autoplay></video><div id="lines" hidden></div></div>
     <div id="zooms"></div>
     <div id="msg"><span id="txt">카메라를 켜는 중</span><button id="retry" hidden>다시 켜기</button></div></div>
@@ -71,7 +75,7 @@ video{display:block;width:100%;height:100%;object-fit:fill}
 {
 const $=i=>document.getElementById(i), v=$('v'), box=$('box'), cv=document.createElement('canvas');
 const iOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-let stream,face='environment',zoom=1,doc=false,shots=[],cur=null,busy=false,starting=0;
+let stream,face='environment',zoom=1,dig=1,hw=null,range=[1,3],lens=null,lenses=[],job=null,want=null,doc=false,shots=[],cur=null,busy=false,starting=0;
 
 /* 사진 보관: 이 기기의 브라우저 안(IndexedDB)에만 둔다 */
 const dbp=new Promise(r=>{try{const q=indexedDB.open('quietcam',1);q.onupgradeneeded=()=>q.result.createObjectStore('p',{keyPath:'id'});q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)}catch{r(null)}});
@@ -84,20 +88,50 @@ async function start(){
   if(!navigator.mediaDevices?.getUserMedia)return say('이 화면에서는 카메라를 쓸 수 없습니다.\nhttps 주소로 Safari나 Chrome에서 열어 주세요.');
   try{
     /* audio를 요청하지 않으므로 마이크는 쓰지 않는다 */
-    const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:face},width:{ideal:3840},height:{ideal:2160}}});
+    const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{...(lens?{deviceId:{exact:lens}}:{facingMode:{ideal:face}}),width:{ideal:3840},height:{ideal:2160}}});
     if(me!==starting){s.getTracks().forEach(t=>t.stop());return}
     stream=s;v.srcObject=s;await v.play();
     const t=s.getVideoTracks()[0],c=t.getCapabilities?.()||{};
     if(c.focusMode?.includes('continuous'))t.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(()=>{});
     $('torch').hidden=!c.torch;$('torch').setAttribute('aria-pressed',false);
     t.onended=()=>{if(stream===s)say('카메라가 꺼졌습니다.',true)};
-    say('');fit();
-  }catch(e){if(me===starting)say(e.name==='NotAllowedError'?'카메라 권한이 꺼져 있습니다.\n브라우저 설정에서 카메라를 허용한 뒤 다시 켜 주세요.':'카메라를 켜지 못했습니다. ('+e.name+')',true)}
+    await specs(t,c);if(me!==starting)return;say('');fit();
+  }catch(e){if(me===starting&&lens){lens=null;return start()}if(me===starting)say(e.name==='NotAllowedError'?'카메라 권한이 꺼져 있습니다.\n브라우저 설정에서 카메라를 허용한 뒤 다시 켜 주세요.':'카메라를 켜지 못했습니다. ('+e.name+')',true)}
 }
 /* 미리보기에 보이는 범위 = 저장되는 범위 */
-function fit(){const W=v.videoWidth,H=v.videoHeight,s=$('stage');if(!W)return;const k=Math.min(s.clientWidth/W,s.clientHeight/H);box.style.width=W*k+'px';box.style.height=H*k+'px';v.style.transform=`scale(${zoom}) ${face==='user'?'scaleX(-1)':''}`}
-function setZoom(z){zoom=Math.min(4,Math.max(1,z));for(const b of $('zooms').children)b.setAttribute('aria-pressed',Math.abs(b.dataset.z-zoom)<.05);fit()}
-for(const z of [1,1.5,2,3]){const b=document.createElement('button');b.textContent=z+'×';b.dataset.z=z;b.onclick=()=>setZoom(z);$('zooms').append(b)}
+function fit(){const W=v.videoWidth,H=v.videoHeight,s=$('stage');if(!W)return;const k=Math.min(s.clientWidth/W,s.clientHeight/H);box.style.width=W*k+'px';box.style.height=H*k+'px';v.style.transform=`scale(${dig}) ${face==='user'?'scaleX(-1)':''}`}
+/* 배율은 기기가 알려 주는 카메라 사양으로 정한다.
+   hw: 카메라 자체 줌 범위(켜진 직후 배율을 1배로 본다). 그 밖은 화면을 잘라 확대하고, 잘라낸 짧은 변이 720px 밑으로 내려가지 않게 한다. */
+async function specs(t,c){
+  const st=t.getSettings?.()||{},base=st.zoom||1,short=Math.min(v.videoWidth,v.videoHeight);
+  hw=c.zoom&&c.zoom.max>c.zoom.min?{t,base,min:c.zoom.min,max:c.zoom.max}:null;
+  const hi=hw?hw.max/base:1;
+  range=[hw?hw.min/base:1,Math.min(10,Math.max(hi,Math.min(3,Math.max(1.5,short/720))))];
+  $('spec').textContent=`${v.videoWidth}×${v.videoHeight}`;
+  lenses=[];
+  if(face==='environment')try{
+    const d=(await navigator.mediaDevices.enumerateDevices()).filter(x=>x.kind==='videoinput');
+    const u=d.find(x=>/ultra.?wide|초광각|울트라/i.test(x.label)),m=d.find(x=>/telephoto|망원/i.test(x.label));
+    /* 카메라 자체 줌으로 갈 수 있는 렌즈는 따로 버튼을 만들지 않는다 */
+    if(u&&(lens||range[0]>=.95))lenses.push(['초광각',u.deviceId]);
+    if(m&&(lens||hi<2))lenses.push(['망원',m.deviceId]);
+  }catch{}
+  const lo=Math.round(range[0]*10)/10,z=[...(lo<.95?[lo]:[]),1,...[1.5,2,3,5,10].filter(q=>q<=range[1]+.01&&(q!==1.5||range[1]<2))].slice(0,lenses.length?3:5);
+  const mk=(txt,on)=>{const b=document.createElement('button');b.textContent=txt;b.onclick=on;return b};
+  $('zooms').replaceChildren(...z.map(q=>{const b=mk(q+'×',()=>setZoom(q));b.dataset.z=q;return b}),
+    ...lenses.map(([n,id])=>{const b=mk(n,()=>{lens=lens===id?null:id;start()});b.setAttribute('aria-pressed',lens===id);return b}));
+  setZoom(1);
+}
+function setZoom(z){
+  zoom=Math.min(range[1],Math.max(range[0],z));
+  if(hw){const k=Math.min(hw.max,Math.max(hw.min,zoom*hw.base));dig=Math.max(1,zoom*hw.base/k);want=k;job??=push(hw.t)}else dig=zoom;
+  for(const b of $('zooms').children)if(b.dataset.z)b.setAttribute('aria-pressed',Math.abs(b.dataset.z-zoom)<.05);
+  fit();
+}
+async function push(t){
+  try{while(want!==null){const k=want;want=null;await t.applyConstraints({advanced:[{zoom:k}]})}}
+  catch(e){console.warn(e);want=null}finally{job=null}
+}
 
 /* 문서 보정: 주변 밝기(종이 밝기)로 각 픽셀을 나누어 그림자를 없앤다 */
 function clean(ctx,w,h){
@@ -116,7 +150,7 @@ function clean(ctx,w,h){
 async function shoot(){
   if(busy||!stream||!v.videoWidth)return;busy=true;$('shot').disabled=true;box.classList.add('shot');
   try{
-    const W=v.videoWidth,H=v.videoHeight,w=Math.round(W/zoom),h=Math.round(H/zoom);cv.width=w;cv.height=h;
+    const W=v.videoWidth,H=v.videoHeight,w=Math.round(W/dig),h=Math.round(H/dig);cv.width=w;cv.height=h;
     const x=cv.getContext('2d',{willReadFrequently:doc});x.drawImage(v,(W-w)/2,(H-h)/2,w,h,0,0,w,h);
     await new Promise(r=>setTimeout(r,60));box.classList.remove('shot');
     if(doc)clean(x,w,h);
@@ -150,7 +184,7 @@ async function save(list){
 function drop(list){for(const s of list){URL.revokeObjectURL(s.url);store(o=>o.delete(s.id))}shots=shots.filter(s=>!list.includes(s));draw()}
 
 $('shot').onclick=shoot;$('retry').onclick=start;
-$('flip').onclick=()=>{face=face==='user'?'environment':'user';start()};
+$('flip').onclick=()=>{face=face==='user'?'environment':'user';lens=null;start()};
 $('doc').onclick=()=>{doc=!doc;$('doc').setAttribute('aria-pressed',doc)};
 $('torch').onclick=async()=>{const on=$('torch').getAttribute('aria-pressed')!=='true';try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:on}]});$('torch').setAttribute('aria-pressed',on)}catch{$('torch').hidden=true}};
 $('open').onclick=()=>{$('album').hidden=false;draw();starting++;stop()};
@@ -167,7 +201,7 @@ for(const n of ['pointerup','pointercancel','pointerleave'])$('stage').addEventL
 new ResizeObserver(fit).observe($('stage'));v.addEventListener('resize',fit);
 document.addEventListener('visibilitychange',()=>{if(document.hidden){starting++;stop()}else if($('album').hidden)start()});
 dbp.then(d=>{if(!d)return;const q=d.transaction('p').objectStore('p').getAll();q.onsuccess=()=>{const now=shots;shots=[];q.result.filter(i=>!now.some(s=>s.id===i.id)).forEach(add);shots=[...now,...shots];draw()}});
-setZoom(1);draw();start();
+draw();start();
 }
 </script>
 </body>
