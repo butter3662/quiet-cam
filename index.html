@@ -51,6 +51,8 @@ video{display:block;width:100%;height:100%;object-fit:fill}
 #pager{flex:1;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
 #pager::-webkit-scrollbar{display:none}
 #pager img{flex:0 0 100%;width:100%;height:100%;object-fit:contain;scroll-snap-align:center;scroll-snap-stop:always}
+#toast{position:fixed;z-index:4;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 130px);display:flex;gap:12px;align-items:center;white-space:nowrap;padding:4px 6px 4px 18px;border-radius:26px;background:#343a38}
+#toast button{color:var(--on);background:none;font-weight:600}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -71,6 +73,7 @@ video{display:block;width:100%;height:100%;object-fit:fill}
   <div id="pager"></div>
   <div class="row top"><button id="save" class="ic" aria-label="저장"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14"/></svg></button><button id="del" class="ic" aria-label="삭제"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button></div>
 </section>
+<div id="toast" role="status" hidden><span id="tt"></span><button id="undo">되돌리기</button></div>
 <script>
 {
 const $=i=>document.getElementById(i), v=$('v'), box=$('box'), cv=document.createElement('canvas');
@@ -177,10 +180,23 @@ function look(i){
 }
 function where(){const g=$('pager'),i=Math.min(shots.length-1,Math.max(0,Math.round(g.scrollLeft/(g.clientWidth||1))));cur=shots[i];$('pos').textContent=`${i+1} / ${shots.length}`}
 async function save(list){
+  list=[...list];
   const files=list.map(s=>s.file);
-  if(iOS&&navigator.canShare?.({files})){try{await navigator.share({files})}catch(e){if(e.name!=='AbortError')console.warn(e)}return}
+  if(iOS&&navigator.canShare?.({files})){try{await navigator.share({files})}catch(e){if(e.name!=='AbortError')toast('저장하지 못했습니다. 사진은 그대로 있습니다.');return}saved(list);return}
   for(const s of list){const a=document.createElement('a');a.href=s.url;a.download=s.file.name;document.body.append(a);a.click();a.remove();await new Promise(r=>setTimeout(r,250))}
+  saved(list);
 }
+/* 저장한 사진은 자동으로 지운다. 되돌리기 시간이 지난 뒤에 실제로 삭제한다 */
+let gone=[],timer=0;
+function toast(t,undo){$('tt').textContent=t;$('undo').hidden=!undo;$('toast').hidden=false;clearTimeout(timer);timer=setTimeout(()=>{$('toast').hidden=true;flush()},8000)}
+function flush(){for(const s of gone){URL.revokeObjectURL(s.url);store(o=>o.delete(s.id))}gone=[]}
+function refresh(i){draw();if(!$('view').hidden){if(shots.length)look(Math.min(Math.max(i,0),shots.length-1));else $('view').hidden=true}}
+function saved(list){
+  list=list.filter(s=>shots.includes(s));if(!list.length)return;
+  const i=shots.indexOf(cur);shots=shots.filter(s=>!list.includes(s));gone.push(...list);refresh(i);
+  toast(`${gone.length}장 저장, 앱에서 삭제함`,true);
+}
+$('undo').onclick=()=>{shots=[...shots,...gone].sort((a,b)=>b.id-a.id);gone=[];clearTimeout(timer);$('toast').hidden=true;refresh(shots.indexOf(cur))};
 function drop(list){for(const s of list){URL.revokeObjectURL(s.url);store(o=>o.delete(s.id))}shots=shots.filter(s=>!list.includes(s));draw()}
 
 $('shot').onclick=shoot;$('retry').onclick=start;
