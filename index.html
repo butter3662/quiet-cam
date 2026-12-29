@@ -44,13 +44,14 @@ video{display:block;width:100%;height:100%;object-fit:fill}
 #open.pop{animation:pop .25s}@keyframes pop{0%{transform:scale(.6)}}
 #flip{justify-self:end;width:54px;height:54px}
 #album,#view{position:fixed;inset:0;z-index:3;background:#000;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
-#spec{font-size:13px;color:#b9c2be;font-variant-numeric:tabular-nums}
+#spec{position:absolute;top:6px;left:50%;transform:translateX(-50%);padding:0 10px;border-radius:12px;background:#0008;font-size:13px;color:#b9c2be;font-variant-numeric:tabular-nums}
 #grid{flex:1;overflow:auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;align-content:start}
 #grid button{height:auto;aspect-ratio:1;padding:0;border-radius:0;background:#242827 center/cover}
 #grid p{grid-column:1/-1;text-align:center;padding:40px 16px}
 #pager{flex:1;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
 #pager::-webkit-scrollbar{display:none}
 #pager img{flex:0 0 100%;width:100%;height:100%;object-fit:contain;scroll-snap-align:center;scroll-snap-stop:always}
+.top button{white-space:nowrap}@media(max-width:400px){.top{padding-inline:10px;gap:6px}.top div{gap:6px}#auto,#doc{padding:0 12px;font-size:15px}}
 #toast{position:fixed;z-index:4;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 130px);display:flex;gap:12px;align-items:center;white-space:nowrap;padding:4px 6px 4px 18px;border-radius:26px;background:#343a38}
 #toast button{color:var(--on);background:none;font-weight:600}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -58,9 +59,9 @@ video{display:block;width:100%;height:100%;object-fit:fill}
 </head>
 <body>
 <main id="cam">
-  <div class="row top"><div><button id="torch" class="ic" aria-label="조명" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v4l-2 3v11h-4V10L8 7zM12 13v2"/></svg></button><button id="line" class="ic" aria-label="격자" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v16M15 4v16M4 9h16M4 15h16"/></svg></button></div><span id="spec"></span><button id="doc" aria-pressed="false">문서 보정</button></div>
+  <div class="row top"><div><button id="torch" class="ic" aria-label="조명" aria-pressed="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v4l-2 3v11h-4V10L8 7zM12 13v2"/></svg></button><button id="line" class="ic" aria-label="격자" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v16M15 4v16M4 9h16M4 15h16"/></svg></button><button id="auto" aria-pressed="false" hidden>찍고 바로 저장</button></div><button id="doc" aria-pressed="false">문서 보정</button></div>
   <div id="stage"><div id="box"><video id="v" playsinline muted autoplay></video><div id="lines" hidden></div></div>
-    <div id="zooms"></div>
+    <span id="spec"></span><div id="zooms"></div>
     <div id="msg"><span id="txt">카메라를 켜는 중</span><button id="retry" hidden>다시 켜기</button></div></div>
   <div class="bar"><button id="open" aria-label="찍은 사진 보기"><span id="n" hidden>0</span></button><button id="shot" aria-label="촬영" disabled></button><button id="flip" class="ic" aria-label="앞뒤 카메라 전환"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h13l-3.5-4M20 15H7l3.5 4"/></svg></button></div>
 </main>
@@ -160,7 +161,7 @@ async function shoot(){
     const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.93));if(!blob)throw Error('사진을 만들지 못했습니다');
     const n=new Date(),p=i=>String(i).padStart(2,'0');
     const it={id:Date.now(),name:`사진_${n.getFullYear()}${p(n.getMonth()+1)}${p(n.getDate())}_${p(n.getHours())}${p(n.getMinutes())}${p(n.getSeconds())}_${String(n%1000).padStart(3,'0')}.jpg`,buf:await blob.arrayBuffer()};
-    store(s=>s.put(it));add(it);draw();$('open').classList.remove('pop');void $('open').offsetWidth;$('open').classList.add('pop');if(!iOS)save([shots[0]]);
+    store(s=>s.put(it));add(it);draw();$('open').classList.remove('pop');void $('open').offsetWidth;$('open').classList.add('pop');if(!iOS||auto)save([shots[0]]);
   }catch(e){say('촬영하지 못했습니다. ('+e.message+')',true)}
   finally{box.classList.remove('shot');busy=false;if($('msg').hidden)$('shot').disabled=false}
 }
@@ -201,6 +202,10 @@ function drop(list){for(const s of list){URL.revokeObjectURL(s.url);store(o=>o.d
 
 $('shot').onclick=shoot;$('retry').onclick=start;
 $('flip').onclick=()=>{face=face==='user'?'environment':'user';lens=null;start()};
+/* 아이폰: 셔터를 누르면 저장 창까지 이어서 띄운다 */
+let auto=true;try{auto=localStorage.getItem('auto')!=='0'}catch{}
+$('auto').hidden=!iOS;$('auto').setAttribute('aria-pressed',auto);
+$('auto').onclick=()=>{auto=!auto;$('auto').setAttribute('aria-pressed',auto);try{localStorage.setItem('auto',auto?'1':'0')}catch{}};
 $('doc').onclick=()=>{doc=!doc;$('doc').setAttribute('aria-pressed',doc)};
 $('torch').onclick=async()=>{const on=$('torch').getAttribute('aria-pressed')!=='true';try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{torch:on}]});$('torch').setAttribute('aria-pressed',on)}catch{$('torch').hidden=true}};
 $('open').onclick=()=>{$('album').hidden=false;draw()};
